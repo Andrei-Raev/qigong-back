@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+.pdm-python
+.env
+.git/
+.idea/
+.vscode/
+*.log
+htmlcov/
+.coverage
