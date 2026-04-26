@@ -1,0 +1,90 @@
+[project]
+name = "qigong_back"
+version = "0.1.0"
+description = "FastAPI backend for Qigong"
+
+authors = [{ name = "Раев Андрей", email = "andrey-raev.raev@yandex.ru" }]
+
+requires-python = "==3.14.*"
+readme = "README.md"
+
+dependencies = [
+    "fastapi>=0.135.1",
+    "uvicorn[standard]>=0.41.0",
+    "pydantic>=2.12.5",
+    "pydantic-settings>=2.13.1",
+    "sqlalchemy>=2.0.48",
+    "asyncpg>=0.31.0",
+    "alembic>=1.18.4",
+    "psycopg[binary]>=3.3.3",
+    "structlog>=25.5.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "mypy>=1.19.1",
+    "pytest>=9.0.2",
+    "pytest-asyncio>=1.3.0",
+    "ruff>=0.15.6",
+]
+
+[tool.pdm.scripts]
+dev = { cmd = "uvicorn qigong_back.main:app --host 0.0.0.0 --port 8000 --reload", env = { PYTHONPATH = "src" } }
+start = { cmd = "uvicorn qigong_back.main:app --host 0.0.0.0 --port 8000", env = { PYTHONPATH = "src" } }
+lint = "ruff check ."
+format = "ruff format ."
+format-check = "ruff format --check ."
+typecheck = "mypy src"
+test = "pytest"
+check = { composite = ["lint", "format-check", "typecheck", "test"] }
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.mypy]
+python_version = "3.14"
+plugins = ["pydantic.mypy"]
+strict = true
+mypy_path = "src"
+exclude = ["migrations"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+exclude = [".venv", "__pycache__", ".git", "build", "dist"]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "UP",
+    "B",
+    "SIM",
+    "I",
+    "C4",
+    "PTH",
+    "RUF",
+    "D",
+    "ANN",
+    "N",
+    "RET",
+    "TRY",
+    "ARG",
+]
+ignore = ["B008", "D203", "D212"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["D", "S101"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.format]
+quote-style = "double"
+
+
+[tool.pdm]
+distribution = false

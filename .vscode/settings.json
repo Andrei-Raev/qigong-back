@@ -1,0 +1,6 @@
+{
+  "python.analysis.extraPaths": ["./src"],
+  "pylint.args": [
+    "--init-hook=import sys; sys.path.insert(0, r'c:\\Users\\andre\\Desktop\\Projects\\qigong_back\\src')"
+  ]
+}
