@@ -7,6 +7,7 @@ FastAPI backend для Дианиного приложения.
 - Python 3.14
 - FastAPI
 - PostgreSQL
+- S3-compatible storage через MinIO локально
 - SQLAlchemy 2 с async runtime
 - Alembic
 - PDM
@@ -47,7 +48,37 @@ API будет доступно на `http://localhost:8000`.
 docker compose up --build
 ```
 
-Compose-файл запускает API и PostgreSQL.
+Compose-файл запускает API, PostgreSQL и MinIO. Консоль MinIO доступна на `http://localhost:9001`.
+
+Локальные S3-настройки по умолчанию:
+
+```text
+endpoint: http://localhost:9000
+bucket: qigong-videos
+access key: qigong
+secret key: qigong-password
+```
+
+Bucket создается автоматически сервисом `minio-init`.
+
+## Видео Уроков
+
+Видео хранится в S3/MinIO, а backend возвращает временную ссылку на чтение объекта:
+
+```text
+GET /api/v1/lessons/{lesson_id}/video
+```
+
+Ответ:
+
+```json
+{
+  "url": "https://storage.example/...",
+  "expires_in": 3600
+}
+```
+
+Object key видео хранится в БД в поле `lessons.video_object_key` и не раскрывается напрямую в API.
 
 ## Миграции
 

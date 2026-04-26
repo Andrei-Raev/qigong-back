@@ -30,6 +30,13 @@ domain -> только стандартная библиотека и домен
 - Реализации репозиториев размещай в `infra/db/repositories/`.
 - Не клади ORM-модели внутрь `domain` или `presentation`.
 
+## Работа с S3/MinIO
+
+- S3-compatible интеграции держи только в `src/qigong_back/infra/storage/`.
+- Домен должен зависеть только от contract/protocol для генерации URL, а не от `boto3` или MinIO.
+- Для видео уроков backend возвращает presigned URL; не проксируй видео через FastAPI без отдельного решения.
+- Object key можно хранить в БД, но не раскрывай его напрямую в публичных API-схемах.
+
 ## API и доменные фичи
 
 - Роуты размещай в `presentation/api/v1/`.

@@ -64,6 +64,20 @@ class LoggingSettings(BaseSettings):
     json_logs: bool = Field(default=True, validation_alias="LOG_JSON")
 
 
+class StorageSettings(BaseSettings):
+    """S3-compatible object storage settings."""
+
+    model_config = _settings_config("S3_")
+
+    endpoint_url: str | None = "http://localhost:9000"
+    region: str = "us-east-1"
+    access_key_id: str = "qigong"
+    secret_access_key: str = "qigong-password"
+    bucket_name: str = "qigong-videos"
+    video_url_expires_seconds: int = 3600
+    force_path_style: bool = True
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """Grouped application settings."""
@@ -72,6 +86,7 @@ class Settings:
     server: ServerSettings = field(default_factory=ServerSettings)
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
     logging: LoggingSettings = field(default_factory=LoggingSettings)
+    storage: StorageSettings = field(default_factory=StorageSettings)
 
 
 @lru_cache

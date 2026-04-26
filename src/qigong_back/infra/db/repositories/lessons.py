@@ -1,5 +1,7 @@
 """SQLAlchemy lesson repository."""
 
+from uuid import UUID
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,12 +22,22 @@ class SqlAlchemyLessonRepository(LessonRepository):
         result = await self._session.scalars(
             select(LessonModel).order_by(LessonModel.order_index.asc()),
         )
-        return [
-            Lesson(
-                id=model.id,
-                title=model.title,
-                description=model.description,
-                order_index=model.order_index,
-            )
-            for model in result.all()
-        ]
+        return [self._to_domain(model) for model in result.all()]
+
+    async def get_lesson_by_id(self, lesson_id: UUID) -> Lesson | None:
+        """Return a lesson by id if it exists."""
+        model = await self._session.get(LessonModel, lesson_id)
+        if model is None:
+            return None
+        return self._to_domain(model)
+
+    @staticmethod
+    def _to_domain(model: LessonModel) -> Lesson:
+        """Map SQLAlchemy lesson model to domain entity."""
+        return Lesson(
+            id=model.id,
+            title=model.title,
+            description=model.description,
+            order_index=model.order_index,
+            video_object_key=model.video_object_key,
+        )

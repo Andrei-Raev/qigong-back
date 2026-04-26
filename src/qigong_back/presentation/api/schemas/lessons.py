@@ -14,3 +14,13 @@ class LessonResponse(BaseModel):
     title: str
     description: str | None
     order_index: int
+    has_video: bool
+
+
+class LessonVideoUrlResponse(BaseModel):
+    """Temporary URL for lesson video playback."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    url: str
+    expires_in: int
