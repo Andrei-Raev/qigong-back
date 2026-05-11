@@ -1,5 +1,6 @@
 """SQLAlchemy models registry for Alembic autogenerate."""
 
-from qigong_back.infra.db.models.lesson import LessonModel
+from qigong_back.infra.db.models.course import CourseModel
+from qigong_back.infra.db.models.exercise import ExerciseModel
 
-__all__ = ["LessonModel"]
+__all__ = ["CourseModel", "ExerciseModel"]
