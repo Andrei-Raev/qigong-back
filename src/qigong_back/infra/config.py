@@ -78,6 +78,16 @@ class StorageSettings(BaseSettings):
     force_path_style: bool = True
 
 
+class AuthSettings(BaseSettings):
+    """Authentication settings."""
+
+    model_config = _settings_config("AUTH_")
+
+    jwt_secret: str = "CHANGE_ME_IN_PRODUCTION"
+    jwt_algorithm: str = "HS256"
+    jwt_expires_hours: int = 24 * 365
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """Grouped application settings."""
@@ -87,6 +97,7 @@ class Settings:
     database: DatabaseSettings = field(default_factory=DatabaseSettings)
     logging: LoggingSettings = field(default_factory=LoggingSettings)
     storage: StorageSettings = field(default_factory=StorageSettings)
+    auth: AuthSettings = field(default_factory=AuthSettings)
 
 
 @lru_cache
