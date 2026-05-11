@@ -43,7 +43,7 @@ def _to_sync_url(url: str) -> str:
         "postgresql+asyncpg": "postgresql+psycopg",
     }
     sync_driver = async_to_sync_drivers.get(parsed_url.drivername, parsed_url.drivername)
-    return str(parsed_url.set(drivername=sync_driver))
+    return parsed_url.set(drivername=sync_driver).render_as_string(hide_password=False)
 
 
 def _get_alembic_url() -> str:
