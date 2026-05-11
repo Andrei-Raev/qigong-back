@@ -4,9 +4,10 @@ services:
       context: .
       dockerfile: Dockerfile
     environment:
+      DEBUG: "true"
       APP_ENVIRONMENT: local
       DB_URL: postgresql+asyncpg://qigong:qigong@postgres:5432/qigong
-      LOG_LEVEL: INFO
+      LOG_LEVEL: DEBUG
       LOG_JSON: "true"
       S3_ENDPOINT_URL: http://minio:9000
       S3_REGION: us-east-1
