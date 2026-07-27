@@ -10,9 +10,11 @@ from qigong_back.application.dependencies import get_token_service, get_user_ser
 from qigong_back.domain.features.users.entities import User
 from qigong_back.domain.features.users.exceptions import InvalidTokenError
 from qigong_back.domain.features.users.services import UserService
+from qigong_back.presentation.api.dependencies.bot_auth import require_bot
 
 USER_ID = UUID("dddddddd-dddd-dddd-dddd-dddddddddddd")
 DEVICE_TOKEN = UUID("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee")
+TELEGRAM_ID = 123456789
 
 
 class FakeUserRepository:
@@ -33,6 +35,13 @@ class FakeUserRepository:
                 return user
         return None
 
+    async def get_by_telegram_id(self, telegram_id: int) -> User | None:
+        """Return a user by Telegram id."""
+        for user in self._users.values():
+            if user.telegram_id == telegram_id:
+                return user
+        return None
+
     async def create(self, device_token: UUID, name: str | None) -> User:
         """Create and return a new user."""
         user = User(
@@ -44,6 +53,45 @@ class FakeUserRepository:
         self._users[user.id] = user
         return user
 
+    async def create_telegram_user(
+        self,
+        telegram_id: int,
+        username: str | None,
+        first_name: str | None,
+    ) -> User:
+        """Create and return a new Telegram user."""
+        user = User(
+            id=uuid4(),
+            device_token=None,
+            name=first_name,
+            created_at=datetime.now(tz=UTC),
+            telegram_id=telegram_id,
+            username=username,
+            first_name=first_name,
+        )
+        self._users[user.id] = user
+        return user
+
+    async def update_telegram_profile(
+        self,
+        user_id: UUID,
+        username: str | None,
+        first_name: str | None,
+    ) -> User:
+        """Refresh stored Telegram username and first name."""
+        user = self._users[user_id]
+        updated_user = User(
+            id=user.id,
+            device_token=user.device_token,
+            name=user.name,
+            created_at=user.created_at,
+            telegram_id=user.telegram_id,
+            username=username,
+            first_name=first_name,
+        )
+        self._users[user_id] = updated_user
+        return updated_user
+
     async def update_name(self, user_id: UUID, name: str) -> User:
         """Update user name and return the updated user."""
         user = self._users[user_id]
@@ -52,6 +100,26 @@ class FakeUserRepository:
             device_token=user.device_token,
             name=name,
             created_at=user.created_at,
+            telegram_id=user.telegram_id,
+            username=user.username,
+            first_name=user.first_name,
+            consent_accepted_at=user.consent_accepted_at,
+        )
+        self._users[user_id] = updated_user
+        return updated_user
+
+    async def set_consent_accepted(self, user_id: UUID) -> User:
+        """Stamp the consent timestamp and return the updated user."""
+        user = self._users[user_id]
+        updated_user = User(
+            id=user.id,
+            device_token=user.device_token,
+            name=user.name,
+            created_at=user.created_at,
+            telegram_id=user.telegram_id,
+            username=user.username,
+            first_name=user.first_name,
+            consent_accepted_at=datetime.now(tz=UTC),
         )
         self._users[user_id] = updated_user
         return updated_user
@@ -164,3 +232,97 @@ async def test_patch_me_updates_name(app: FastAPI, client: AsyncClient) -> None:
 
     assert response.status_code == 200
     assert response.json()["name"] == "New Name"
+
+
+async def test_get_me_exposes_consent_field(app: FastAPI, client: AsyncClient) -> None:
+    """Profile should carry the consent timestamp field (null before consent)."""
+    user = _make_user(name="Andrey")
+    app.dependency_overrides[get_user_service] = lambda: _override_service([user])
+    app.dependency_overrides[get_token_service] = lambda: FakeTokenService()
+
+    response = await client.get(
+        "/api/v1/users/me",
+        headers={"Authorization": f"Bearer token-{USER_ID}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["consent_accepted_at"] is None
+
+
+async def test_accept_consent_stamps_timestamp(app: FastAPI, client: AsyncClient) -> None:
+    """Accepting consent should record a timestamp and be idempotent."""
+    user = _make_user(name="Andrey")
+    service = _override_service([user])
+    app.dependency_overrides[get_user_service] = lambda: service
+    app.dependency_overrides[get_token_service] = lambda: FakeTokenService()
+
+    first = await client.post(
+        "/api/v1/users/me/consent",
+        headers={"Authorization": f"Bearer token-{USER_ID}"},
+    )
+    assert first.status_code == 200
+    stamped = first.json()["consent_accepted_at"]
+    assert stamped is not None
+
+    second = await client.post(
+        "/api/v1/users/me/consent",
+        headers={"Authorization": f"Bearer token-{USER_ID}"},
+    )
+    assert second.status_code == 200
+    assert second.json()["consent_accepted_at"] == stamped
+
+
+def _make_telegram_user(*, user_id: UUID = USER_ID, username: str | None = "neo") -> User:
+    """Build a Telegram user entity for tests."""
+    return User(
+        id=user_id,
+        device_token=None,
+        name="Andrey",
+        created_at=datetime.now(tz=UTC),
+        telegram_id=TELEGRAM_ID,
+        username=username,
+        first_name="Andrey",
+    )
+
+
+async def test_telegram_auth_returns_token(app: FastAPI, client: AsyncClient) -> None:
+    """Telegram auth should issue a token for a new Telegram user."""
+    app.dependency_overrides[get_user_service] = lambda: _override_service([])
+    app.dependency_overrides[require_bot] = lambda: None
+
+    response = await client.post(
+        "/api/v1/auth/telegram",
+        json={"telegram_id": TELEGRAM_ID, "username": "neo", "first_name": "Andrey"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["user_id"]
+    assert body["access_token"].startswith("token-")
+
+
+async def test_telegram_auth_requires_bot_key(app: FastAPI, client: AsyncClient) -> None:
+    """Telegram auth should reject requests without a valid bot service key."""
+    app.dependency_overrides[get_user_service] = lambda: _override_service([])
+
+    response = await client.post(
+        "/api/v1/auth/telegram",
+        json={"telegram_id": TELEGRAM_ID, "first_name": "Andrey"},
+    )
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Invalid or missing bot service key"}
+
+
+async def test_telegram_auth_is_idempotent(app: FastAPI, client: AsyncClient) -> None:
+    """Telegram auth should return the same user id for a returning Telegram id."""
+    app.dependency_overrides[get_user_service] = lambda: _override_service([_make_telegram_user()])
+    app.dependency_overrides[require_bot] = lambda: None
+
+    response = await client.post(
+        "/api/v1/auth/telegram",
+        json={"telegram_id": TELEGRAM_ID, "username": "renamed", "first_name": "Andrey"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["user_id"] == str(USER_ID)

@@ -1,4 +1,4 @@
-"""Business services for articles."""
+"""Business services for articles (read API over Directus)."""
 
 from uuid import UUID
 
@@ -12,7 +12,7 @@ from qigong_back.domain.features.articles.storage import ArticleImageUrlSigner
 
 
 class ArticleService:
-    """Article use cases."""
+    """Article read use cases."""
 
     def __init__(
         self,

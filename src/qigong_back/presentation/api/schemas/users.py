@@ -21,6 +21,21 @@ class RegisterResponse(BaseModel):
     name: str | None
 
 
+class TelegramAuthRequest(BaseModel):
+    """Telegram identity asserted by the trusted bot service."""
+
+    telegram_id: int = Field(gt=0)
+    username: str | None = Field(default=None, max_length=255)
+    first_name: str | None = Field(default=None, max_length=255)
+
+
+class TelegramAuthResponse(BaseModel):
+    """Access token issued for a Telegram-identified user."""
+
+    user_id: UUID
+    access_token: str
+
+
 class UserProfileResponse(BaseModel):
     """Current user profile."""
 
@@ -29,6 +44,7 @@ class UserProfileResponse(BaseModel):
     id: UUID
     name: str | None
     created_at: datetime
+    consent_accepted_at: datetime | None = None
 
 
 class UpdateProfileRequest(BaseModel):

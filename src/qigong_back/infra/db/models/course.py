@@ -1,18 +1,22 @@
-"""Course database model."""
+"""Course content model (read-only, Directus-owned, schema ``cms``)."""
 
-from typing import TYPE_CHECKING
+from uuid import UUID
 
 from sqlalchemy import Boolean, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.orm import Mapped, mapped_column
 
-from qigong_back.infra.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
-
-if TYPE_CHECKING:
-    from qigong_back.infra.db.models.exercise import ExerciseModel
+from qigong_back.infra.db.base import CmsBase, UUIDPrimaryKeyMixin
 
 
-class CourseModel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Persisted course."""
+class CourseModel(UUIDPrimaryKeyMixin, CmsBase):
+    """A course managed in Directus.
+
+    ``preview_image`` and ``tag`` are the Directus column names: a UUID file
+    reference into ``directus_files`` and the course-tag string id. The backend
+    only reads them (joins are made explicitly in the repository); Directus owns
+    inserts and updates.
+    """
 
     __tablename__ = "courses"
 
@@ -21,11 +25,6 @@ class CourseModel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     for_whom: Mapped[str] = mapped_column(Text, nullable=False)
     how_to_practice: Mapped[str] = mapped_column(Text, nullable=False)
     is_free: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    preview_image_key: Mapped[str | None] = mapped_column(String(1024), nullable=True)
-    order_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0, index=True)
-
-    exercises: Mapped[list["ExerciseModel"]] = relationship(  # noqa: UP037
-        back_populates="course",
-        order_by="ExerciseModel.order_index",
-        cascade="all, delete-orphan",
-    )
+    order_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    preview_image: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    tag: Mapped[str] = mapped_column(String(64), nullable=False)

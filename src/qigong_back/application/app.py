@@ -16,6 +16,10 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app.name,
         version=settings.app.version,
+        description=(
+            "Backend for Dai Qi qigong app. Admin endpoints under /api/v1/admin require "
+            "the X-Admin-Key header."
+        ),
         debug=settings.app.debug,
         lifespan=lifespan,
     )

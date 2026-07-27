@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from qigong_back.presentation.api.schemas.course_tags import CourseTagResponse
+
 
 class CourseResponse(BaseModel):
     """Course response returned by the public API."""
@@ -18,6 +20,7 @@ class CourseResponse(BaseModel):
     is_free: bool
     has_preview: bool
     exercise_count: int
+    tag: CourseTagResponse
 
 
 class ExerciseResponse(BaseModel):
@@ -32,6 +35,7 @@ class ExerciseResponse(BaseModel):
     repetitions: str
     order_index: int
     has_video: bool
+    telegram_file_id: str | None
 
 
 class VideoUrlResponse(BaseModel):

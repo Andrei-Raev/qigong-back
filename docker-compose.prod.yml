@@ -1,0 +1,149 @@
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "9000:9000"
+      - "9001:9001"
+      - "8055:8055"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    depends_on:
+      - api
+      - minio
+      - directus
+    restart: unless-stopped
+
+  api:
+    image: qigong-back:latest
+    env_file: .env
+    expose:
+      - "8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).read()" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-qigong}
+      POSTGRES_USER: ${POSTGRES_USER:-qigong}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-qigong} -d ${POSTGRES_DB:-qigong}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY}
+    expose:
+      - "9000"
+      - "9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:9000/minio/health/live" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+        mc alias set local http://minio:9000 ${S3_ACCESS_KEY_ID} ${S3_SECRET_ACCESS_KEY} &&
+        mc mb --ignore-existing local/${S3_BUCKET_NAME:-qigong-videos}
+      "
+
+  # Creates the `cms` schema Directus lives in (DB_SEARCH_PATH=cms).
+  # Idempotent — runs on every deploy, no-op if the schema already exists.
+  db-init:
+    image: postgres:17-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    entrypoint: >
+      /bin/sh -c "psql -h postgres -U ${POSTGRES_USER:-qigong} -d ${POSTGRES_DB:-qigong} -c 'CREATE SCHEMA IF NOT EXISTS cms AUTHORIZATION ${POSTGRES_USER:-qigong};'"
+    restart: "no"
+
+  directus:
+    image: directus/directus:11.17.4
+    environment:
+      SECRET: ${DIRECTUS_SECRET}
+      PUBLIC_URL: ${DIRECTUS_PUBLIC_URL}
+      ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${DIRECTUS_ADMIN_PASSWORD}
+      # Database — same Postgres, dedicated `cms` schema
+      DB_CLIENT: pg
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: ${POSTGRES_DB:-qigong}
+      DB_USER: ${POSTGRES_USER:-qigong}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_SEARCH_PATH: cms
+      # S3 — same MinIO bucket, under a `directus/` key prefix
+      STORAGE_LOCATIONS: s3
+      STORAGE_S3_DRIVER: s3
+      STORAGE_S3_KEY: ${S3_ACCESS_KEY_ID}
+      STORAGE_S3_SECRET: ${S3_SECRET_ACCESS_KEY}
+      STORAGE_S3_BUCKET: ${S3_BUCKET_NAME:-qigong-videos}
+      STORAGE_S3_REGION: ${S3_REGION:-us-east-1}
+      STORAGE_S3_ENDPOINT: http://minio:9000
+      STORAGE_S3_FORCE_PATH_STYLE: "true"
+      STORAGE_S3_ROOT: directus/
+      # Resumable uploads for large videos
+      TUS_ENABLED: "true"
+      TUS_CHUNK_SIZE: "10000000"
+      FILES_MAX_UPLOAD_SIZE: 512mb
+      # Behind nginx — v11 default is false, must be true for correct IP/rate-limit
+      IP_TRUST_PROXY: "true"
+    expose:
+      - "8055"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    volumes:
+      - directus_extensions:/directus/extensions
+      - directus_uploads:/directus/uploads
+      # schema-as-code: snapshot.yaml is applied from here
+      - ./directus:/schema:ro
+
+volumes:
+  postgres_data:
+  minio_data:
+  directus_extensions:
+  directus_uploads:

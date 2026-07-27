@@ -43,5 +43,7 @@ async def get_optional_user_id(
         return None
     try:
         return token_service.verify_access_token(credentials.credentials)
-    except InvalidTokenError, TokenExpiredError:
+    except TokenExpiredError:
+        return None
+    except InvalidTokenError:
         return None

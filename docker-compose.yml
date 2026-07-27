@@ -10,6 +10,7 @@ services:
       LOG_LEVEL: DEBUG
       LOG_JSON: "true"
       S3_ENDPOINT_URL: http://minio:9000
+      S3_PRESIGNED_ENDPOINT_URL: http://localhost:9000
       S3_REGION: us-east-1
       S3_ACCESS_KEY_ID: qigong
       S3_SECRET_ACCESS_KEY: qigong-password
@@ -73,6 +74,68 @@ services:
     entrypoint: >
       /bin/sh -c " mc alias set local http://minio:9000 qigong qigong-password && mc mb --ignore-existing local/qigong-videos "
 
+  # Creates the `cms` schema that Directus lives in (DB_SEARCH_PATH=cms).
+  # Directus does not create schemas itself, so it must exist before boot.
+  db-init:
+    image: postgres:17-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: qigong
+    entrypoint: >
+      /bin/sh -c "psql -h postgres -U qigong -d qigong -c 'CREATE SCHEMA IF NOT EXISTS cms AUTHORIZATION qigong;'"
+
+  directus:
+    image: directus/directus:11.17.4
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      SECRET: dev-directus-secret-change-me
+      PUBLIC_URL: http://localhost:8055
+      ADMIN_EMAIL: admin@example.com
+      ADMIN_PASSWORD: directus
+      # Database (same Postgres, dedicated `cms` schema)
+      DB_CLIENT: pg
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: qigong
+      DB_USER: qigong
+      DB_PASSWORD: qigong
+      DB_SEARCH_PATH: cms
+      # S3 storage → same MinIO bucket, under a `directus/` key prefix
+      STORAGE_LOCATIONS: s3
+      STORAGE_S3_DRIVER: s3
+      STORAGE_S3_KEY: qigong
+      STORAGE_S3_SECRET: qigong-password
+      STORAGE_S3_BUCKET: qigong-videos
+      STORAGE_S3_REGION: us-east-1
+      STORAGE_S3_ENDPOINT: http://minio:9000
+      STORAGE_S3_FORCE_PATH_STYLE: "true"
+      STORAGE_S3_ROOT: directus/
+      # Resumable uploads for large videos
+      TUS_ENABLED: "true"
+      TUS_CHUNK_SIZE: "10000000"
+      FILES_MAX_UPLOAD_SIZE: 512mb
+      # No reverse proxy locally
+      IP_TRUST_PROXY: "false"
+    ports:
+      - "8055:8055"
+    volumes:
+      - directus_extensions:/directus/extensions
+      - directus_uploads:/directus/uploads
+      # schema-as-code: snapshot.yaml is applied from here
+      - ./directus:/schema:ro
+
 volumes:
   postgres_data:
   minio_data:
+  directus_extensions:
+  directus_uploads:

@@ -19,11 +19,15 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Upgrade database schema by adding articles table."""
-    article_type_enum = sa.Enum(
+    # create_type=False prevents op.create_table() from re-emitting CREATE TYPE
+    # for this enum (which would raise DuplicateObject on the second pass).
+    # We create the type explicitly with checkfirst=True instead.
+    article_type_enum = postgresql.ENUM(
         "how_to_practice",
         "what_you_need",
         "about_trainer",
         name="article_type_enum",
+        create_type=False,
     )
     article_type_enum.create(op.get_bind(), checkfirst=True)
 
@@ -48,4 +52,4 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_articles_article_type"), table_name="articles")
     op.drop_index(op.f("ix_articles_order_index"), table_name="articles")
     op.drop_table("articles")
-    sa.Enum(name="article_type_enum").drop(op.get_bind(), checkfirst=True)
+    postgresql.ENUM(name="article_type_enum").drop(op.get_bind(), checkfirst=True)

@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from qigong_back.application.dependencies import get_course_service
+from qigong_back.application.dependencies import get_course_service, get_media_url_service
 from qigong_back.domain.features.courses.exceptions import (
     CourseNotFoundError,
     CoursePreviewNotFoundError,
@@ -13,6 +13,9 @@ from qigong_back.domain.features.courses.exceptions import (
     ExerciseVideoNotFoundError,
 )
 from qigong_back.domain.features.courses.services import CourseService
+from qigong_back.domain.features.media.entities import MediaResourceType
+from qigong_back.domain.features.media.services import MediaUrlService
+from qigong_back.presentation.api.dependencies.access import require_course_content_access
 from qigong_back.presentation.api.schemas.courses import (
     CourseResponse,
     ExerciseResponse,
@@ -48,14 +51,22 @@ async def get_course(
     return CourseResponse.model_validate(course)
 
 
-@router.get("/{course_id}/preview", response_model=PreviewUrlResponse)
+@router.get(
+    "/{course_id}/preview",
+    response_model=PreviewUrlResponse,
+    deprecated=True,
+    description="Deprecated: use GET /api/v1/media/course_preview/{course_id} instead.",
+)
 async def get_course_preview_url(
     course_id: UUID,
-    service: Annotated[CourseService, Depends(get_course_service)],
+    media_service: Annotated[MediaUrlService, Depends(get_media_url_service)],
 ) -> PreviewUrlResponse:
     """Return a temporary URL for the course preview image."""
     try:
-        preview = await service.get_course_preview_url(course_id)
+        media_url = await media_service.get_media_url(
+            MediaResourceType.COURSE_PREVIEW,
+            str(course_id),
+        )
     except CourseNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -66,12 +77,13 @@ async def get_course_preview_url(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Course preview not found.",
         ) from error
-    return PreviewUrlResponse.model_validate(preview)
+    return PreviewUrlResponse.model_validate(media_url)
 
 
 @router.get("/{course_id}/exercises", response_model=list[ExerciseResponse])
 async def list_course_exercises(
     course_id: UUID,
+    _user_id: Annotated[UUID, Depends(require_course_content_access)],
     service: Annotated[CourseService, Depends(get_course_service)],
 ) -> list[ExerciseResponse]:
     """Return exercises of a course."""
@@ -88,15 +100,25 @@ async def list_course_exercises(
 @router.get(
     "/{course_id}/exercises/{exercise_id}/video",
     response_model=VideoUrlResponse,
+    deprecated=True,
+    description=(
+        "Deprecated: use GET /api/v1/media/exercise_video/{exercise_id}?parent_id={course_id} "
+        "instead."
+    ),
 )
 async def get_exercise_video_url(
     course_id: UUID,
     exercise_id: UUID,
-    service: Annotated[CourseService, Depends(get_course_service)],
+    _user_id: Annotated[UUID, Depends(require_course_content_access)],
+    media_service: Annotated[MediaUrlService, Depends(get_media_url_service)],
 ) -> VideoUrlResponse:
     """Return a temporary URL for exercise video playback."""
     try:
-        video_url = await service.get_exercise_video_url(course_id, exercise_id)
+        media_url = await media_service.get_media_url(
+            MediaResourceType.EXERCISE_VIDEO,
+            str(exercise_id),
+            parent_id=course_id,
+        )
     except CourseNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -113,4 +135,4 @@ async def get_exercise_video_url(
             detail="Exercise video not found.",
         ) from error
 
-    return VideoUrlResponse.model_validate(video_url)
+    return VideoUrlResponse.model_validate(media_url)

@@ -1,4 +1,4 @@
-"""Business services for courses and exercises."""
+"""Business services for courses and exercises (read API + bot id cache)."""
 
 from uuid import UUID
 
@@ -22,7 +22,11 @@ from qigong_back.domain.features.courses.storage import ImageUrlSigner, VideoUrl
 
 
 class CourseService:
-    """Course and exercise use cases."""
+    """Course and exercise read use cases.
+
+    Content is authored in Directus; this service only reads it and presigns
+    media URLs. The one write is the bot caching an exercise's Telegram file id.
+    """
 
     def __init__(
         self,
@@ -74,6 +78,13 @@ class CourseService:
             raise CourseNotFoundError
         return await self._exercise_repo.list_exercises_by_course(course_id)
 
+    async def get_exercise(self, exercise_id: UUID) -> Exercise:
+        """Return an exercise by id or raise if it does not exist."""
+        exercise = await self._exercise_repo.get_exercise_by_id(exercise_id)
+        if exercise is None:
+            raise ExerciseNotFoundError
+        return exercise
+
     async def get_exercise_video_url(
         self,
         course_id: UUID,
@@ -96,3 +107,20 @@ class CourseService:
             self._video_url_expires_seconds,
         )
         return ExerciseVideoUrl(url=url, expires_in=self._video_url_expires_seconds)
+
+    async def set_exercise_telegram_file_id(
+        self,
+        exercise_id: UUID,
+        telegram_file_id: str,
+    ) -> Exercise:
+        """Cache the Telegram file id for an exercise video.
+
+        Raises ``ExerciseNotFoundError`` if the exercise does not exist.
+        """
+        updated = await self._exercise_repo.set_telegram_file_id(
+            exercise_id,
+            telegram_file_id,
+        )
+        if updated is None:
+            raise ExerciseNotFoundError
+        return updated

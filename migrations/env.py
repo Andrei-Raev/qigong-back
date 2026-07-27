@@ -11,7 +11,7 @@ from sqlalchemy.engine import URL, make_url
 
 from qigong_back.infra.config import get_settings
 from qigong_back.infra.db import models  # noqa: F401  # pyright: ignore[reportUnusedImport]
-from qigong_back.infra.db.base import Base
+from qigong_back.infra.db.base import AppBase
 
 if TYPE_CHECKING:
     from alembic.context import (
@@ -33,7 +33,22 @@ config: Config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-target_metadata = Base.metadata
+# Alembic manages ONLY the `app` schema (runtime tables). Content lives in `cms`
+# and is owned by Directus; ``AppBase.metadata`` deliberately excludes it.
+target_metadata = AppBase.metadata
+
+
+def _include_name(name, type_, parent_names):  # noqa: ANN001, ANN202, ARG001
+    """Restrict reflection/autogenerate to the ``app`` schema.
+
+    With ``include_schemas=True`` Alembic would otherwise reflect every schema
+    (including ``cms`` and ``directus_*``) and try to drop tables it does not
+    manage. Limiting the reflected schemas to ``app`` keeps the migration
+    boundary clean.
+    """
+    if type_ == "schema":
+        return name == "app"
+    return True
 
 
 def _to_sync_url(url: str) -> str:
@@ -59,6 +74,10 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        transaction_per_migration=True,
+        include_schemas=True,
+        include_name=_include_name,
+        version_table_schema="public",
     )
 
     with context.begin_transaction():
@@ -71,7 +90,14 @@ def run_migrations_online() -> None:
     connectable = create_engine(url, poolclass=pool.NullPool)
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            transaction_per_migration=True,
+            include_schemas=True,
+            include_name=_include_name,
+            version_table_schema="public",
+        )
 
         with context.begin_transaction():
             context.run_migrations()

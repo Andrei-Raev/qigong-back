@@ -1,0 +1,117 @@
+# Ingress-конфиг: TLS-терминация и маршрутизация на api, minio и directus.
+# Рабочая копия — nginx/nginx.conf (в git не входит: содержит имя хоста).
+#
+#   cp nginx/nginx.conf.example nginx/nginx.conf
+#   # заменить __SERVER_NAME__ на имя хоста, под которое выписан сертификат
+#
+# Плейсхолдер оставлен намеренно «ломающим»: с ним nginx не стартует, потому что
+# путь к сертификату не существует, — так забытая подстановка видна сразу,
+# а не превращается в тихо неработающий TLS.
+
+worker_processes auto;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include       /etc/nginx/mime.types;
+    default_type  application/octet-stream;
+    sendfile      on;
+
+    # Shared SSL settings (same cert for all virtual servers on this domain)
+    ssl_certificate     /etc/letsencrypt/live/__SERVER_NAME__/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/__SERVER_NAME__/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         HIGH:!aNULL:!MD5;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 10m;
+
+    # HTTP → HTTPS redirect
+    server {
+        listen 80;
+        server_name __SERVER_NAME__;
+        return 301 https://$host$request_uri;
+    }
+
+    # ── API ──────────────────────────────────────────────────────────────────
+    server {
+        listen 443 ssl;
+        server_name __SERVER_NAME__;
+
+        # Increase for video/file uploads through the API
+        client_max_body_size 512M;
+
+        location / {
+            proxy_pass         http://api:8000;
+            proxy_http_version 1.1;
+            proxy_set_header   Host              $host;
+            proxy_set_header   X-Real-IP         $remote_addr;
+            proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header   X-Forwarded-Proto $scheme;
+        }
+    }
+
+    # ── Minio S3 (presigned URL downloads / uploads) ──────────────────────
+    server {
+        listen 9000 ssl;
+        server_name __SERVER_NAME__;
+
+        # Must be unlimited so Nginx doesn't interfere with large uploads
+        client_max_body_size 0;
+
+        location / {
+            proxy_pass         http://minio:9000;
+            proxy_http_version 1.1;
+            # Preserve host+port so presigned URL signatures verify correctly
+            proxy_set_header   Host              $http_host;
+            proxy_set_header   X-Real-IP         $remote_addr;
+            proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header   X-Forwarded-Proto $scheme;
+            # Disable buffering for streaming video
+            proxy_buffering    off;
+        }
+    }
+
+    # ── Minio Console ────────────────────────────────────────────────────────
+    server {
+        listen 9001 ssl;
+        server_name __SERVER_NAME__;
+
+        location / {
+            proxy_pass         http://minio:9001;
+            proxy_http_version 1.1;
+            proxy_set_header   Host              $host;
+            proxy_set_header   X-Real-IP         $remote_addr;
+            proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header   X-Forwarded-Proto $scheme;
+            # WebSocket support (Minio Console uses it)
+            proxy_set_header   Upgrade           $http_upgrade;
+            proxy_set_header   Connection        "upgrade";
+        }
+    }
+
+    # ── Directus CMS ───────────────────────────────────────────────────────────
+    # Reuses the same cert (same hostname) on a dedicated port — no new subdomain
+    # cert needed. Customer opens https://__SERVER_NAME__:8055
+    server {
+        listen 8055 ssl;
+        server_name __SERVER_NAME__;
+
+        # Large admin uploads (videos) through Directus
+        client_max_body_size 512M;
+
+        location / {
+            proxy_pass         http://directus:8055;
+            proxy_http_version 1.1;
+            proxy_set_header   Host              $host;
+            proxy_set_header   X-Real-IP         $remote_addr;
+            proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header   X-Forwarded-Proto $scheme;
+            # WebSocket support (Directus realtime / collaborative editing)
+            proxy_set_header   Upgrade           $http_upgrade;
+            proxy_set_header   Connection        "upgrade";
+            proxy_buffering    off;
+        }
+    }
+}

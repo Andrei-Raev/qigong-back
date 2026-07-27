@@ -15,7 +15,11 @@ class ArticleType(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Article:
-    """Public article entity."""
+    """Public article entity.
+
+    ``image_object_key`` is the resolved object key for the image (``None`` when
+    unset), produced by the repository from the Directus file reference.
+    """
 
     id: UUID
     title: str

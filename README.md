@@ -1,6 +1,6 @@
 # Qigong Backend
 
-FastAPI backend для Дианиного приложения.
+FastAPI-бэкенд платформы школы цигун — источник истины для Telegram-бота и мобильного приложения.
 
 ## Стек
 
@@ -32,7 +32,7 @@ src/qigong_back/
 - `infra` отвечает за внешние механизмы: PostgreSQL, SQLAlchemy-модели, настройки и логирование.
 - `application` соединяет слои и экспортирует ASGI-приложение.
 
-## Локальный Запуск
+## Локальный запуск
 
 ```powershell
 pdm install
@@ -61,12 +61,13 @@ secret key: qigong-password
 
 Bucket создается автоматически сервисом `minio-init`.
 
-## Видео Уроков
+## Видео упражнений
 
-Видео хранится в S3/MinIO, а backend возвращает временную ссылку на чтение объекта:
+Видео хранится в S3/MinIO. Бэкенд сам байты не отдаёт — он проверяет доступ и
+возвращает временную presigned-ссылку:
 
 ```text
-GET /api/v1/lessons/{lesson_id}/video
+GET /api/v1/media/exercise_video/{exercise_id}?parent_id={course_id}
 ```
 
 Ответ:
@@ -78,7 +79,10 @@ GET /api/v1/lessons/{lesson_id}/video
 }
 ```
 
-Object key видео хранится в БД в поле `lessons.video_object_key` и не раскрывается напрямую в API.
+Object key видео хранится в БД в поле `exercises.video_object_key` и не раскрывается напрямую в API.
+
+Старый маршрут `GET /api/v1/courses/{course_id}/exercises/{exercise_id}/video` помечен
+`deprecated` и оставлен для совместимости.
 
 ## Миграции
 
@@ -96,7 +100,7 @@ pdm run alembic upgrade head
 
 SQLAlchemy-модели должны регистрироваться через `qigong_back.infra.db.models`, чтобы Alembic видел единый `Base.metadata`.
 
-## Проверки Качества
+## Проверки качества
 
 ```powershell
 pdm run lint

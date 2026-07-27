@@ -1,17 +1,67 @@
 """Course endpoint tests."""
 
+from dataclasses import replace
 from uuid import UUID, uuid4
 
+from fakes_media import media_url_service
 from fastapi import FastAPI
 from httpx import AsyncClient
 
-from qigong_back.application.dependencies import get_course_service
+from qigong_back.application.dependencies import (
+    get_course_service,
+    get_media_url_service,
+    get_subscription_service,
+)
+from qigong_back.domain.features.course_tags.entities import CourseTag
+from qigong_back.domain.features.course_tags.repositories import CourseTagRepository
 from qigong_back.domain.features.courses.entities import Course, Exercise
 from qigong_back.domain.features.courses.services import CourseService
+from qigong_back.domain.features.subscriptions.entities import PlanType, UserSubscription
+from qigong_back.domain.features.subscriptions.services import SubscriptionService
+from qigong_back.infra.auth import JwtTokenService
+from qigong_back.infra.config import get_settings
+
+DEFAULT_TAGS: dict[str, CourseTag] = {
+    "beginner": CourseTag(id="beginner", label="Beginners", order_index=1),
+    "free": CourseTag(id="free", label="Free", order_index=2),
+    "other": CourseTag(id="other", label="Other", order_index=99),
+}
 
 COURSE_ID = UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
 OTHER_COURSE_ID = UUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
 EXERCISE_ID = UUID("11111111-1111-1111-1111-111111111111")
+USER_ID = UUID("11111111-2222-3333-4444-555555555555")
+
+
+def _auth_headers(user_id: UUID = USER_ID) -> dict[str, str]:
+    settings = get_settings()
+    token_service = JwtTokenService(
+        secret=settings.auth.jwt_secret,
+        algorithm=settings.auth.jwt_algorithm,
+        expires_hours=settings.auth.jwt_expires_hours,
+    )
+    access_token = token_service.create_access_token(user_id)
+    return {"Authorization": f"Bearer {access_token}"}
+
+
+class _EmptySubscriptionRepo:
+    async def get_active_subscription(self, _user_id: UUID) -> UserSubscription | None:
+        return None
+
+    async def create_subscription(
+        self,
+        _user_id: UUID,
+        _plan_type: PlanType,
+        _duration_days: int,
+    ) -> UserSubscription:
+        raise NotImplementedError
+
+    async def revoke_subscription(self, _subscription_id: UUID) -> None:
+        return None
+
+
+def _free_subscription_service() -> SubscriptionService:
+    return SubscriptionService(repo=_EmptySubscriptionRepo(), all_free_mode=True)
 
 
 def _make_course(
@@ -20,17 +70,27 @@ def _make_course(
     title: str = "Neck and Shoulders",
     preview_image_key: str | None = "previews/neck.jpg",
     exercise_count: int = 2,
+    order_index: int = 0,
+    is_free: bool = True,
+    tag_id: str | None = None,
 ) -> Course:
     """Build a course entity for tests."""
+    resolved_tag_id = tag_id or ("free" if is_free else "beginner")
+    tag = DEFAULT_TAGS.get(
+        resolved_tag_id,
+        CourseTag(id=resolved_tag_id, label=resolved_tag_id, order_index=0),
+    )
     return Course(
         id=course_id,
         title=title,
         description="A course to relax the neck and shoulders.",
         for_whom="For people who spend a lot of time at a desk.",
         how_to_practice="Perform the exercises gently and without jerks.",
-        is_free=True,
+        is_free=is_free,
         preview_image_key=preview_image_key,
         exercise_count=exercise_count,
+        tag=tag,
+        order_index=order_index,
     )
 
 
@@ -39,6 +99,7 @@ def _make_exercise(
     exercise_id: UUID = EXERCISE_ID,
     course_id: UUID = COURSE_ID,
     video_object_key: str | None = "videos/exercise-1.mp4",
+    telegram_file_id: str | None = None,
     order_index: int = 1,
 ) -> Exercise:
     """Build an exercise entity for tests."""
@@ -50,7 +111,21 @@ def _make_exercise(
         repetitions="8-10 reps",
         order_index=order_index,
         video_object_key=video_object_key,
+        telegram_file_id=telegram_file_id,
     )
+
+
+class FakeCourseTagRepository(CourseTagRepository):
+    """In-memory course tag repository for API tests."""
+
+    def __init__(self, tags: dict[str, CourseTag] | None = None) -> None:
+        self._tags = dict(tags or DEFAULT_TAGS)
+
+    async def list_tags(self) -> list[CourseTag]:
+        return sorted(self._tags.values(), key=lambda tag: tag.order_index)
+
+    async def get_by_id(self, tag_id: str) -> CourseTag | None:
+        return self._tags.get(tag_id)
 
 
 class FakeCourseRepository:
@@ -88,6 +163,18 @@ class FakeExerciseRepository:
         for exercise in self._exercises:
             if exercise.id == exercise_id:
                 return exercise
+        return None
+
+    async def set_telegram_file_id(
+        self,
+        exercise_id: UUID,
+        telegram_file_id: str,
+    ) -> Exercise | None:
+        for index, exercise in enumerate(self._exercises):
+            if exercise.id == exercise_id:
+                updated = replace(exercise, telegram_file_id=telegram_file_id)
+                self._exercises[index] = updated
+                return updated
         return None
 
 
@@ -128,6 +215,7 @@ async def test_list_courses_returns_courses(app: FastAPI, client: AsyncClient) -
     assert body[0]["id"] == str(COURSE_ID)
     assert body[0]["has_preview"] is True
     assert body[0]["exercise_count"] == 2
+    assert body[0]["tag"]["id"] == "free"
     assert "preview_image_key" not in body[0]
 
 
@@ -160,7 +248,7 @@ async def test_get_course_preview_returns_presigned_url(
 ) -> None:
     """Preview endpoint should return a presigned URL."""
     course = _make_course(preview_image_key="previews/neck.jpg")
-    app.dependency_overrides[get_course_service] = lambda: _override_service([course])
+    app.dependency_overrides[get_media_url_service] = lambda: media_url_service(courses=[course])
 
     response = await client.get(f"/api/v1/courses/{COURSE_ID}/preview")
 
@@ -177,7 +265,7 @@ async def test_get_course_preview_returns_404_without_image(
 ) -> None:
     """Preview endpoint should return 404 when no preview is attached."""
     course = _make_course(preview_image_key=None)
-    app.dependency_overrides[get_course_service] = lambda: _override_service([course])
+    app.dependency_overrides[get_media_url_service] = lambda: media_url_service(courses=[course])
 
     response = await client.get(f"/api/v1/courses/{COURSE_ID}/preview")
 
@@ -200,15 +288,48 @@ async def test_list_exercises_returns_course_exercises(
         [course, other_course],
         exercises,
     )
+    app.dependency_overrides[get_subscription_service] = lambda: _free_subscription_service()
 
-    response = await client.get(f"/api/v1/courses/{COURSE_ID}/exercises")
+    response = await client.get(
+        f"/api/v1/courses/{COURSE_ID}/exercises",
+        headers=_auth_headers(),
+    )
 
     assert response.status_code == 200
     body = response.json()
     assert len(body) == 1
     assert body[0]["course_id"] == str(COURSE_ID)
     assert body[0]["has_video"] is True
+    assert body[0]["telegram_file_id"] is None
     assert "video_object_key" not in body[0]
+
+
+async def test_list_exercises_carries_cached_telegram_file_id(
+    app: FastAPI,
+    client: AsyncClient,
+) -> None:
+    """The gated listing exposes the cached Telegram file id when present."""
+    course = _make_course()
+    exercise = _make_exercise(
+        exercise_id=EXERCISE_ID,
+        course_id=COURSE_ID,
+        telegram_file_id="BAACAgIAAxkBAAID-cached",
+    )
+    app.dependency_overrides[get_course_service] = lambda: _override_service(
+        [course],
+        [exercise],
+    )
+    app.dependency_overrides[get_subscription_service] = lambda: _free_subscription_service()
+
+    response = await client.get(
+        f"/api/v1/courses/{COURSE_ID}/exercises",
+        headers=_auth_headers(),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body) == 1
+    assert body[0]["telegram_file_id"] == "BAACAgIAAxkBAAID-cached"
 
 
 async def test_list_exercises_returns_404_when_course_missing(
@@ -217,8 +338,12 @@ async def test_list_exercises_returns_404_when_course_missing(
 ) -> None:
     """Exercise list should return 404 when the course does not exist."""
     app.dependency_overrides[get_course_service] = lambda: _override_service([])
+    app.dependency_overrides[get_subscription_service] = lambda: _free_subscription_service()
 
-    response = await client.get(f"/api/v1/courses/{uuid4()}/exercises")
+    response = await client.get(
+        f"/api/v1/courses/{uuid4()}/exercises",
+        headers=_auth_headers(),
+    )
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Course not found."}
@@ -231,10 +356,16 @@ async def test_exercise_video_endpoint_returns_presigned_url(
     """Exercise video endpoint should return a presigned URL."""
     course = _make_course()
     exercise = _make_exercise(video_object_key="videos/exercise-1.mp4")
+    app.dependency_overrides[get_media_url_service] = lambda: media_url_service(
+        courses=[course],
+        exercises=[exercise],
+    )
     app.dependency_overrides[get_course_service] = lambda: _override_service([course], [exercise])
+    app.dependency_overrides[get_subscription_service] = lambda: _free_subscription_service()
 
     response = await client.get(
         f"/api/v1/courses/{COURSE_ID}/exercises/{EXERCISE_ID}/video",
+        headers=_auth_headers(),
     )
 
     assert response.status_code == 200
@@ -251,10 +382,16 @@ async def test_exercise_video_endpoint_returns_404_without_video(
     """Exercise video endpoint should return 404 when no video is attached."""
     course = _make_course()
     exercise = _make_exercise(video_object_key=None)
+    app.dependency_overrides[get_media_url_service] = lambda: media_url_service(
+        courses=[course],
+        exercises=[exercise],
+    )
     app.dependency_overrides[get_course_service] = lambda: _override_service([course], [exercise])
+    app.dependency_overrides[get_subscription_service] = lambda: _free_subscription_service()
 
     response = await client.get(
         f"/api/v1/courses/{COURSE_ID}/exercises/{EXERCISE_ID}/video",
+        headers=_auth_headers(),
     )
 
     assert response.status_code == 404
@@ -267,9 +404,11 @@ async def test_exercise_video_endpoint_returns_404_when_course_missing(
 ) -> None:
     """Exercise video endpoint should return 404 when the course is missing."""
     app.dependency_overrides[get_course_service] = lambda: _override_service([])
+    app.dependency_overrides[get_subscription_service] = lambda: _free_subscription_service()
 
     response = await client.get(
         f"/api/v1/courses/{uuid4()}/exercises/{EXERCISE_ID}/video",
+        headers=_auth_headers(),
     )
 
     assert response.status_code == 404
@@ -283,13 +422,19 @@ async def test_exercise_video_endpoint_returns_404_when_exercise_in_other_course
     """Exercise video endpoint should return 404 when the exercise belongs to another course."""
     course = _make_course()
     other_exercise = _make_exercise(course_id=OTHER_COURSE_ID)
+    app.dependency_overrides[get_media_url_service] = lambda: media_url_service(
+        courses=[course],
+        exercises=[other_exercise],
+    )
     app.dependency_overrides[get_course_service] = lambda: _override_service(
         [course],
         [other_exercise],
     )
+    app.dependency_overrides[get_subscription_service] = lambda: _free_subscription_service()
 
     response = await client.get(
         f"/api/v1/courses/{COURSE_ID}/exercises/{EXERCISE_ID}/video",
+        headers=_auth_headers(),
     )
 
     assert response.status_code == 404

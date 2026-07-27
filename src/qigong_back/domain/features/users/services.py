@@ -34,6 +34,34 @@ class UserService:
         access_token = self._token_service.create_access_token(user.id)
         return RegisterResult(user=user, access_token=access_token)
 
+    async def register_telegram(
+        self,
+        telegram_id: int,
+        username: str | None = None,
+        first_name: str | None = None,
+    ) -> RegisterResult:
+        """Create or restore a user by Telegram id and issue a fresh token.
+
+        Idempotent: a returning Telegram user keeps the same profile while the
+        stored username and first name are refreshed from the latest payload.
+        """
+        user = await self._repo.get_by_telegram_id(telegram_id)
+        if user is None:
+            user = await self._repo.create_telegram_user(
+                telegram_id=telegram_id,
+                username=username,
+                first_name=first_name,
+            )
+        elif user.username != username or user.first_name != first_name:
+            user = await self._repo.update_telegram_profile(
+                user_id=user.id,
+                username=username,
+                first_name=first_name,
+            )
+
+        access_token = self._token_service.create_access_token(user.id)
+        return RegisterResult(user=user, access_token=access_token)
+
     async def get_current_user(self, user_id: UUID) -> User:
         """Return existing user profile by id."""
         user = await self._repo.get_by_id(user_id)
@@ -47,3 +75,16 @@ class UserService:
         if user is None:
             raise UserNotFoundError
         return await self._repo.update_name(user_id=user_id, name=name)
+
+    async def accept_consent(self, user_id: UUID) -> User:
+        """Record the user's legal consent.
+
+        Idempotent: the first acceptance timestamp is preserved on repeat calls,
+        so the originally recorded 152-ФЗ consent moment is never overwritten.
+        """
+        user = await self._repo.get_by_id(user_id)
+        if user is None:
+            raise UserNotFoundError
+        if user.consent_accepted_at is not None:
+            return user
+        return await self._repo.set_consent_accepted(user_id)

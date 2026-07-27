@@ -70,12 +70,16 @@ class StorageSettings(BaseSettings):
     model_config = _settings_config("S3_")
 
     endpoint_url: str | None = "http://localhost:9000"
+    presigned_endpoint_url: str | None = None
     region: str = "us-east-1"
     access_key_id: str = "qigong"
     secret_access_key: str = "qigong-password"
     bucket_name: str = "qigong-videos"
     video_url_expires_seconds: int = 3600
     force_path_style: bool = True
+    # Prefix Directus stores its files under within the bucket (STORAGE_S3_ROOT).
+    # A content row's file UUID resolves to ``storage_root + filename_disk``.
+    storage_root: str = "directus/"
 
 
 class AuthSettings(BaseSettings):
@@ -88,6 +92,41 @@ class AuthSettings(BaseSettings):
     jwt_expires_hours: int = 24 * 365
 
 
+class SubscriptionSettings(BaseSettings):
+    """Subscription rollout and monetization settings."""
+
+    model_config = _settings_config("SUBSCRIPTION_")
+
+    all_free_mode: bool = True
+
+
+class AdminSettings(BaseSettings):
+    """Admin API authentication."""
+
+    model_config = _settings_config("ADMIN_")
+
+    api_key: str = "CHANGE_ME_ADMIN_KEY"
+
+
+class BotSettings(BaseSettings):
+    """Trusted Telegram bot service authentication."""
+
+    model_config = _settings_config("BOT_")
+
+    api_key: str = "CHANGE_ME_BOT_KEY"
+
+
+class SchedulerSettings(BaseSettings):
+    """Background scheduler (notification sweeps) settings."""
+
+    model_config = _settings_config("SCHEDULER_")
+
+    # Daily job that enqueues expiry_3d notifications. Disabled under tests.
+    enabled: bool = True
+    # Hour of day (UTC) the daily expiry sweep runs.
+    expiry_sweep_hour: int = 9
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """Grouped application settings."""
@@ -98,6 +137,10 @@ class Settings:
     logging: LoggingSettings = field(default_factory=LoggingSettings)
     storage: StorageSettings = field(default_factory=StorageSettings)
     auth: AuthSettings = field(default_factory=AuthSettings)
+    subscription: SubscriptionSettings = field(default_factory=SubscriptionSettings)
+    admin: AdminSettings = field(default_factory=AdminSettings)
+    bot: BotSettings = field(default_factory=BotSettings)
+    scheduler: SchedulerSettings = field(default_factory=SchedulerSettings)
 
 
 @lru_cache

@@ -2,10 +2,11 @@
 
 from uuid import UUID, uuid4
 
+from fakes_media import media_url_service
 from fastapi import FastAPI
 from httpx import AsyncClient
 
-from qigong_back.application.dependencies import get_article_service
+from qigong_back.application.dependencies import get_article_service, get_media_url_service
 from qigong_back.domain.features.articles.entities import Article, ArticleType
 from qigong_back.domain.features.articles.services import ArticleService
 
@@ -124,7 +125,7 @@ async def test_get_article_image_returns_404_without_image(
 ) -> None:
     """Image endpoint should return 404 when no image is attached."""
     article = _make_article(article_type=ArticleType.ABOUT_TRAINER, image_object_key=None)
-    app.dependency_overrides[get_article_service] = lambda: _override_service([article])
+    app.dependency_overrides[get_media_url_service] = lambda: media_url_service(articles=[article])
 
     response = await client.get(f"/api/v1/articles/{ARTICLE_ID}/image")
 
@@ -141,7 +142,7 @@ async def test_get_article_image_returns_presigned_url(
         article_type=ArticleType.ABOUT_TRAINER,
         image_object_key="images/trainer.jpg",
     )
-    app.dependency_overrides[get_article_service] = lambda: _override_service([article])
+    app.dependency_overrides[get_media_url_service] = lambda: media_url_service(articles=[article])
 
     response = await client.get(f"/api/v1/articles/{ARTICLE_ID}/image")
 
